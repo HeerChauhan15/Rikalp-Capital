@@ -35,7 +35,7 @@ GST_RATE_FIXED = 18.0
 SEGMENTS = {
     "Car Loan": {
         "files": {"Level": "CL Level.xlsx", "Reducing": "CL Reducing.xlsx"},
-        "sa_min": 50000, "sa_max": 3000000, "t_min": 1, "t_max": 7,      # TODO: confirm limits
+        "sa_min": 50000, "sa_max": 3000000, "t_min": 2, "t_max": 7,      # TODO: confirm limits
     },
     "Lap": {
         "files": {"Level": "Lap Level.xlsx", "Reducing": "Lap Reducing.xlsx"},
@@ -47,7 +47,7 @@ SEGMENTS = {
     },
     "Vehicle Loan (2/3 Wheeler)": {
         "files": {"Level": "VL Level.xlsx", "Reducing": "VL Reducing.xlsx"},
-        "sa_min": 50000, "sa_max": 3000000, "t_min": 1, "t_max": 7,      # TODO: confirm limits
+        "sa_min": 50000, "sa_max": 3000000, "t_min": 2, "t_max": 7,      # TODO: confirm limits
     },
 }
 
