@@ -47,7 +47,7 @@ SEGMENTS = {
     },
     "Vehicle Loan (2/3 Wheeler)": {
         "files": {"Level": "VL Level.xlsx", "Reducing": "VL Reducing.xlsx"},
-        "sa_min": 50000, "sa_max": 3000000, "t_min": 2, "t_max": 7,      # TODO: confirm max tenure and Sum Assured limits
+        "sa_min": 50000, "sa_max": 3000000, "t_min": 2, "t_max": 5,      # TODO: confirm max tenure and Sum Assured limits
     },
 }
 
