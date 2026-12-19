@@ -5,6 +5,7 @@ import os
 import re
 
 BRAND_NAME = "Rikalp Capital"
+FOOTER_NAME = "PolicyGrace"
 
 st.set_page_config(
     page_title=f"{BRAND_NAME} | Premium Calculator",
@@ -33,19 +34,19 @@ GST_RATE_FIXED = 18.0
 # ============================================
 SEGMENTS = {
     "Car Loan": {
-        "files": {"Level": "car level.xlsx", "Reducing": "car reducing.xlsx"},
+        "files": {"Level": "CL Level.xlsx", "Reducing": "CL Reducing.xlsx"},
         "sa_min": 50000, "sa_max": 3000000, "t_min": 1, "t_max": 7,      # TODO: confirm limits
     },
     "Lap": {
-        "files": {"Level": "lap level.xlsx", "Reducing": "lap - reducing.xlsx"},
+        "files": {"Level": "Lap Level.xlsx", "Reducing": "Lap Reducing.xlsx"},
         "sa_min": 50000, "sa_max": 4000000, "t_min": 2, "t_max": 10,
     },
     "Personal Loan": {
-        "files": {"Level": "pl level.xlsx", "Reducing": "pl reducing.xlsx"},
+        "files": {"Level": "PL Level.xlsx", "Reducing": "PL Reducing.xlsx"},
         "sa_min": 25000, "sa_max": 3000000, "t_min": 2, "t_max": 5,
     },
-    "Vehicle Loan": {
-        "files": {"Level": "vehicle level.xlsx", "Reducing": "vehicle reducing.xlsx"},
+    "Vehicle Loan (2/3 Wheeler)": {
+        "files": {"Level": "VL Level.xlsx", "Reducing": "VL Reducing.xlsx"},
         "sa_min": 50000, "sa_max": 3000000, "t_min": 1, "t_max": 7,      # TODO: confirm limits
     },
 }
@@ -54,15 +55,15 @@ AGE_MIN, AGE_MAX = 18, 65
 
 
 # ============================================
-# PREMIUM FORMULA (rates in the files are per ₹1,00,000):
-#   Premium (Excl. GST) = Base Rate x (Sum Assured / 1,00,000)
-#   GST Amount          = Premium (Excl. GST) x (GST% / 100)
-#   Premium (Incl. GST) = Premium (Excl. GST) + GST Amount
+# PREMIUM FORMULA (rates in the files are GROSS, i.e. INCL. GST, per Rs 1,00,000):
+#   Premium (Incl. GST) = Gross Rate x (Sum Assured / 1,00,000)
+#   Premium (Excl. GST) = Premium (Incl. GST) / (1 + GST% / 100)
+#   GST Amount          = Premium (Incl. GST) - Premium (Excl. GST)
 # ============================================
 def compute_premium_breakdown(base_rate, sum_assured, gst_pct=GST_RATE_FIXED):
-    premium_excl_gst = base_rate * (sum_assured / 100000.0)
-    gst_amount = premium_excl_gst * (gst_pct / 100.0)
-    premium_incl_gst = premium_excl_gst + gst_amount
+    premium_incl_gst = base_rate * (sum_assured / 100000.0)
+    premium_excl_gst = premium_incl_gst / (1 + gst_pct / 100.0)
+    gst_amount = premium_incl_gst - premium_excl_gst
     return premium_excl_gst, gst_amount, premium_incl_gst
 
 
@@ -403,4 +404,4 @@ if uploaded_file is not None:
 
 
 st.divider()
-st.caption(f"© {BRAND_NAME} · Premiums are indicative and include {GST_RATE_FIXED:g}% GST where shown.")
+st.caption(f"© {FOOTER_NAME} · Premiums are indicative and include {GST_RATE_FIXED:g}% GST where shown.")
