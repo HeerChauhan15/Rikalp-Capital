@@ -404,4 +404,4 @@ if uploaded_file is not None:
 
 
 st.divider()
-st.caption(f"© {FOOTER_NAME} · Premiums are indicative and include {GST_RATE_FIXED:g}% GST where shown.")
+st.caption(f"© {FOOTER_NAME} .")
