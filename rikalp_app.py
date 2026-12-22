@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 import os
 import re
+from datetime import date, datetime, timedelta, timezone
 
 BRAND_NAME = "Rikalp Capital"
 FOOTER_NAME = "PolicyGrace"
@@ -52,6 +53,38 @@ SEGMENTS = {
 }
 
 AGE_MIN, AGE_MAX = 18, 65
+
+# Extra completed months (after completed years) needed to count the next year.
+# 6 = "above 5 months". Change to 5 if exactly 5 months should also round up.
+AGE_ROUND_UP_FROM_MONTHS = 6
+
+
+def today_ist():
+    """Today's date in India (cloud servers usually run on UTC)."""
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+
+
+def calc_age(dob, as_on):
+    """Same as Excel DATEDIF(dob, as_on, "y") and DATEDIF(dob, as_on, "ym").
+    Returns (rounded age, completed years, extra completed months)."""
+    total_months = (as_on.year - dob.year) * 12 + as_on.month - dob.month
+    if as_on.day < dob.day:
+        total_months -= 1
+    years, months = divmod(total_months, 12)
+    return years + int(months >= AGE_ROUND_UP_FROM_MONTHS), years, months
+
+
+def parse_dob(value):
+    """Accepts a real Excel date, or text as DD/MM/YYYY or DD-MM-YYYY."""
+    if pd.isna(value):
+        raise ValueError("DOB missing")
+    if isinstance(value, (datetime, date)):
+        return date(value.year, value.month, value.day)
+    text = str(value).strip().replace("-", "/")
+    try:
+        return datetime.strptime(text, "%d/%m/%Y").date()
+    except ValueError:
+        raise ValueError(f"Invalid DOB '{value}' (use DD/MM/YYYY)")
 
 
 # ============================================
@@ -200,10 +233,24 @@ st.subheader("🔢 Individual Premium Calculator")
 
 col3, col4 = st.columns(2)
 with col3:
-    age = st.number_input(
-        "Enter Age", min_value=AGE_MIN, max_value=AGE_MAX, value=30, step=1,
-        key=f"age_manual_{loan_type}"
+    today = today_ist()
+    dob = st.date_input(
+        "Date of Birth (DD/MM/YYYY)",
+        value=None,
+        min_value=date(1900, 1, 1),
+        max_value=today,
+        format="DD/MM/YYYY",
+        key=f"dob_manual_{loan_type}"
     )
+    age = None
+    if dob is not None:
+        age, years, months = calc_age(dob, today)
+        age_text = (f"**Age: {age}** (actual {years} yrs {months} months "
+                    f"as on {today:%d/%m/%Y})")
+        if AGE_MIN <= age <= AGE_MAX:
+            st.info(age_text)
+        else:
+            st.error(f"{age_text}. Age must be between {AGE_MIN} and {AGE_MAX}.")
 with col4:
     tenure = st.number_input(
         "Enter Tenure (Years)",
@@ -227,14 +274,18 @@ sum_assured_manual = st.number_input(
 
 if st.button("Get Rate", type="primary"):
     try:
+        if age is None:
+            raise ValueError("Please enter the Date of Birth.")
+        if not AGE_MIN <= age <= AGE_MAX:
+            raise ValueError(f"Age must be between {AGE_MIN} and {AGE_MAX}")
         df_rates, tenure_map = load_rate_table(cover_type, loan_type)
         base_rate = get_rate(df_rates, tenure_map, age, tenure)
         premium_excl_gst, gst_amount, premium_incl_gst = compute_premium_breakdown(
             base_rate, sum_assured_manual
         )
         st.success(
-            f"✅ {loan_type} | {cover_type} Cover | Age {age} | Tenure {tenure} yrs | "
-            f"Sum Assured ₹{sum_assured_manual:,} | GST {GST_RATE_FIXED:g}%"
+            f"✅ {loan_type} | {cover_type} Cover | DOB {dob:%d/%m/%Y} | Age {age} | "
+            f"Tenure {tenure} yrs | Sum Assured ₹{sum_assured_manual:,} | GST {GST_RATE_FIXED:g}%"
         )
         m1, m2, m3 = st.columns(3)
         with m1:
@@ -260,7 +311,7 @@ with info_col:
         st.markdown("**Required columns**")
         st.markdown(
             "- **Name**\n"
-            "- **Age**\n"
+            "- **DOB** (Date of Birth, DD/MM/YYYY)\n"
             "- **Sum Assured** (or **Loan Outstanding** if blank)\n"
             "- **Tenure** (in years)"
         )
@@ -269,7 +320,7 @@ with info_col:
             f"- Loan Type: **{loan_type}** · Cover: **{cover_type}**\n"
             f"- Sum Assured: ₹{sa_min:,} – ₹{sa_max:,}\n"
             f"- Tenure: {min_tenure} – {max_tenure} yrs\n"
-            f"- Age: {AGE_MIN} – {AGE_MAX}"
+            f"- Age: {AGE_MIN} – {AGE_MAX} (calculated from DOB)"
         )
         st.caption("Each row uses its own Sum Assured. Rows outside the limits show an ❌ status.")
 
@@ -292,18 +343,22 @@ if uploaded_file is not None:
         df_rates, tenure_map = load_rate_table(cover_type, loan_type)
 
         name_col = find_column(df, "Name")
-        age_col = find_column(df, "Age")
+        dob_col = (find_column(df, "DOB") or find_column(df, "Date of Birth")
+                   or find_column(df, "D.O.B"))
         tenure_col = find_column(df, "Tenure")
         sa_col, lo_col = find_sum_assured_columns(df)
 
-        if not name_col or not age_col or not tenure_col:
+        if not name_col or not dob_col or not tenure_col:
             raise ValueError(
-                "Excel must contain mandatory columns: Name, Age, and Tenure."
+                "Excel must contain mandatory columns: Name, DOB, and Tenure."
             )
         if not sa_col and not lo_col:
             raise ValueError("Excel must contain a Sum Assured column (e.g. 'Sum Assured', 'Sum Insured') or, failing that, a 'Loan Outstanding' column.")
 
-        df[age_col] = pd.to_numeric(df[age_col], errors='coerce')
+        # Age is always calculated from DOB, so drop any uploaded age columns.
+        df = df.drop(columns=[c for c in df.columns if _norm_name(c) in ("age", "ageason")])
+        as_on = today_ist()
+
         df[tenure_col] = pd.to_numeric(df[tenure_col], errors='coerce')
         if sa_col:
             df[sa_col] = pd.to_numeric(df[sa_col], errors='coerce')
@@ -316,16 +371,23 @@ if uploaded_file is not None:
         else:
             df[tenure_col] = df[tenure_col].round(0).astype('Int64')
 
-        df[age_col] = df[age_col].round(0).astype('Int64')
-
         premiums_excl_gst = []
         gst_amounts = []
         premiums_incl_gst = []
         statuses = []
         sa_used_list = []
+        ages = []
+        dob_shown = []
         for idx, row in df.iterrows():
+            r_age, r_dob = None, row[dob_col]
             try:
-                r_age = int(row[age_col]) if pd.notna(row[age_col]) else None
+                # Age first, so it shows even if another field fails.
+                dob_value = parse_dob(row[dob_col])
+                r_dob = f"{dob_value:%d/%m/%Y}"
+                if dob_value > as_on:
+                    raise ValueError("DOB cannot be in the future")
+                r_age = calc_age(dob_value, as_on)[0]
+
                 r_tenure = int(row[tenure_col]) if pd.notna(row[tenure_col]) else None
 
                 # Per-row: use Sum Assured if this row has it; otherwise fall back
@@ -339,7 +401,7 @@ if uploaded_file is not None:
                 if r_sa is None:
                     raise ValueError("Sum Assured / Loan Outstanding value missing")
 
-                if r_age is None or r_age < AGE_MIN or r_age > AGE_MAX:
+                if r_age < AGE_MIN or r_age > AGE_MAX:
                     raise ValueError(f"Age must be between {AGE_MIN} and {AGE_MAX}")
                 if r_tenure is None or r_tenure < min_t or r_tenure > max_t:
                     raise ValueError(f"Tenure must be between {min_t} and {max_t} yrs")
@@ -359,7 +421,12 @@ if uploaded_file is not None:
                 premiums_incl_gst.append(None)
                 statuses.append(f"❌ {e}")
                 sa_used_list.append(None)
+            ages.append(r_age)
+            dob_shown.append(r_dob)
 
+        df[dob_col] = dob_shown
+        df["Age"] = pd.array(ages, dtype="Int64")
+        df["Age As On"] = f"{as_on:%d/%m/%Y}"
         df["Sum Assured Used"] = sa_used_list
         df["Premium (Excl. GST)"] = premiums_excl_gst
         df[f"GST Amount ({GST_RATE_FIXED:.0f}%)"] = gst_amounts
@@ -368,7 +435,7 @@ if uploaded_file is not None:
 
         display_sa_col = sa_col if sa_col else lo_col
         core_cols = [
-            name_col, age_col, tenure_col, display_sa_col, "Sum Assured Used",
+            name_col, dob_col, "Age", "Age As On", tenure_col, display_sa_col, "Sum Assured Used",
             "Premium (Excl. GST)", f"GST Amount ({GST_RATE_FIXED:.0f}%)", "Premium (Incl. GST)"
         ]
         extra_cols = [c for c in df.columns if c not in core_cols]
