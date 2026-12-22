@@ -178,7 +178,8 @@ def find_column(df, target):
     """Exact (case/space-insensitive) match."""
     target_norm = target.strip().lower().replace(" ", "")
     for col in df.columns:
-        col_norm = str(col).strip().lower().replace(" ", "")
+        # Ignore bracket hints, e.g. "Tenure (in years)" matches "Tenure".
+        col_norm = re.sub(r"\(.*?\)", "", str(col)).strip().lower().replace(" ", "")
         if col_norm == target_norm:
             return col
     return None
