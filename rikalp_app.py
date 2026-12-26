@@ -240,37 +240,67 @@ st.divider()
 # ============================================
 st.subheader("🔢 Individual Premium Calculator")
 
-col3, col4 = st.columns(2)
-with col3:
-    today = today_ist()
-    dob = st.date_input(
-        "Date of Birth (DD/MM/YYYY)",
-        value=None,
-        min_value=date(1900, 1, 1),
-        max_value=today,
-        format="DD/MM/YYYY",
-        key=f"dob_manual_{loan_type}"
-    )
-    age = None
-    if dob is not None:
-        age, years, months = calc_age(dob, today)
-        age_text = (f"**Age: {age}** (actual {years} yrs {months} months "
-                    f"as on {today:%d/%m/%Y})")
-        if AGE_MIN <= age <= AGE_MAX:
-            st.info(age_text)
-        else:
-            st.error(f"{age_text}. Age must be between {AGE_MIN} and {AGE_MAX}.")
-with col4:
-    start_date = st.date_input(
-        "Loan Start Date (DD/MM/YYYY)", value=None,
-        min_value=date(1950, 1, 1), max_value=date(2100, 12, 31), format="DD/MM/YYYY",
-        key=f"start_manual_{loan_type}"
-    )
-    end_date = st.date_input(
-        "Loan End Date (DD/MM/YYYY)", value=None,
-        min_value=date(1950, 1, 1), max_value=date(2100, 12, 31), format="DD/MM/YYYY",
-        key=f"end_manual_{loan_type}"
-    )
+# Blue button and rounded card to match the header
+st.markdown(
+    """
+    <style>
+    [data-testid="stBaseButton-primary"], button[kind="primary"] {
+        background:#0b3d91 !important; border-color:#0b3d91 !important;
+        color:#ffffff !important; font-weight:600; min-height:3rem; }
+    [data-testid="stBaseButton-primary"]:hover, button[kind="primary"]:hover {
+        background:#1565c0 !important; border-color:#1565c0 !important; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+today = today_ist()
+with st.container(border=True):
+    st.markdown("**👤 Member details**")
+    col3, col4 = st.columns(2)
+    with col3:
+        dob = st.date_input(
+            "Date of Birth",
+            value=None,
+            min_value=date(1900, 1, 1),
+            max_value=today,
+            format="DD/MM/YYYY",
+            key=f"dob_manual_{loan_type}"
+        )
+        age = None
+        if dob is not None:
+            age, years, months = calc_age(dob, today)
+            age_text = f"**Age: {age}** (actual {years} yrs {months} months)"
+            if AGE_MIN <= age <= AGE_MAX:
+                st.info(age_text)
+            else:
+                st.error(f"{age_text}. Age must be between {AGE_MIN} and {AGE_MAX}.")
+    with col4:
+        sum_assured_manual = st.number_input(
+            "Sum Assured (₹)",
+            min_value=sa_min,
+            max_value=sa_max,
+            value=sa_min,
+            step=1,
+            help=f"₹{sa_min:,} to ₹{sa_max:,}",
+            key=f"sa_manual_{loan_type}"
+        )
+
+    st.markdown("**🏦 Loan period**")
+    col5, col6 = st.columns(2)
+    with col5:
+        start_date = st.date_input(
+            "Loan Start Date", value=None,
+            min_value=date(1950, 1, 1), max_value=date(2100, 12, 31), format="DD/MM/YYYY",
+            key=f"start_manual_{loan_type}"
+        )
+    with col6:
+        end_date = st.date_input(
+            "Loan End Date", value=None,
+            min_value=date(1950, 1, 1), max_value=date(2100, 12, 31), format="DD/MM/YYYY",
+            key=f"end_manual_{loan_type}"
+        )
+
     tenure = None
     if start_date is not None and end_date is not None:
         try:
@@ -283,17 +313,9 @@ with col4:
         except ValueError as e:
             st.error(str(e))
 
-sum_assured_manual = st.number_input(
-    "Select Sum Assured (₹)",
-    min_value=sa_min,
-    max_value=sa_max,
-    value=sa_min,
-    step=1,
-    help=f"Enter the exact Sum Assured for this member (₹{sa_min:,} – ₹{sa_max:,}).",
-    key=f"sa_manual_{loan_type}"
-)
+    get_rate_clicked = st.button("Get Rate", type="primary", use_container_width=True)
 
-if st.button("Get Rate", type="primary"):
+if get_rate_clicked:
     try:
         if age is None:
             raise ValueError("Please enter the Date of Birth.")
