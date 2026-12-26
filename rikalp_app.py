@@ -1,8 +1,8 @@
 import streamlit as st
 import pandas as pd
+import numpy as np
 import os
 import re
-from io import BytesIO
 from datetime import date, datetime, timedelta, timezone
 
 BRAND_NAME = "Rikalp Capital"
@@ -74,25 +74,17 @@ def calc_age(dob, as_on):
     return years + int(months >= AGE_ROUND_UP_FROM_MONTHS), years, months
 
 
-def parse_date(value, label):
+def parse_dob(value):
     """Accepts a real Excel date, or text as DD/MM/YYYY or DD-MM-YYYY."""
     if pd.isna(value):
-        raise ValueError(f"{label} missing")
+        raise ValueError("DOB missing")
     if isinstance(value, (datetime, date)):
         return date(value.year, value.month, value.day)
     text = str(value).strip().replace("-", "/")
     try:
         return datetime.strptime(text, "%d/%m/%Y").date()
     except ValueError:
-        raise ValueError(f"Invalid {label} '{value}' (use DD/MM/YYYY)")
-
-
-def calc_tenure(start, end):
-    """Loan tenure from start and end dates, rounded the same way as age.
-    Returns (rounded tenure, completed years, extra completed months)."""
-    if end <= start:
-        raise ValueError("Loan End Date must be after Loan Start Date")
-    return calc_age(start, end)
+        raise ValueError(f"Invalid DOB '{value}' (use DD/MM/YYYY)")
 
 
 # ============================================
@@ -186,7 +178,7 @@ def find_column(df, target):
     """Exact (case/space-insensitive) match."""
     target_norm = target.strip().lower().replace(" ", "")
     for col in df.columns:
-        # Ignore bracket hints, e.g. "DOB (DD/MM/YYYY)" matches "DOB".
+        # Ignore bracket hints, e.g. "Tenure (in years)" matches "Tenure".
         col_norm = re.sub(r"\(.*?\)", "", str(col)).strip().lower().replace(" ", "")
         if col_norm == target_norm:
             return col
@@ -236,95 +228,57 @@ st.divider()
 
 # ============================================
 # MANUAL SECTION
-# (keys include loan_type so inputs reset cleanly when the segment changes)
+# (keys include loan_type so ranges reset cleanly when the segment changes)
 # ============================================
 st.subheader("🔢 Individual Premium Calculator")
 
-# Blue button and rounded card to match the header
-st.markdown(
-    """
-    <style>
-    [data-testid="stBaseButton-primary"], button[kind="primary"] {
-        background:#0b3d91 !important; border-color:#0b3d91 !important;
-        color:#ffffff !important; font-weight:600; min-height:3rem; }
-    [data-testid="stBaseButton-primary"]:hover, button[kind="primary"]:hover {
-        background:#1565c0 !important; border-color:#1565c0 !important; }
-    </style>
-    """,
-    unsafe_allow_html=True,
+col3, col4 = st.columns(2)
+with col3:
+    today = today_ist()
+    dob = st.date_input(
+        "Date of Birth (DD/MM/YYYY)",
+        value=None,
+        min_value=date(1900, 1, 1),
+        max_value=today,
+        format="DD/MM/YYYY",
+        key=f"dob_manual_{loan_type}"
+    )
+    age = None
+    if dob is not None:
+        age, years, months = calc_age(dob, today)
+        age_text = (f"**Age: {age}** (actual {years} yrs {months} months "
+                    f"as on {today:%d/%m/%Y})")
+        if AGE_MIN <= age <= AGE_MAX:
+            st.info(age_text)
+        else:
+            st.error(f"{age_text}. Age must be between {AGE_MIN} and {AGE_MAX}.")
+with col4:
+    tenure = st.number_input(
+        "Enter Tenure (Years)",
+        min_value=min_tenure,
+        max_value=max_tenure,
+        value=min_tenure,
+        step=1,
+        help=f"Tenure in years ({min_tenure} – {max_tenure}).",
+        key=f"tenure_manual_{loan_type}"
+    )
+
+sum_assured_manual = st.number_input(
+    "Select Sum Assured (₹)",
+    min_value=sa_min,
+    max_value=sa_max,
+    value=sa_min,
+    step=1,
+    help=f"Enter the exact Sum Assured for this member (₹{sa_min:,} – ₹{sa_max:,}).",
+    key=f"sa_manual_{loan_type}"
 )
 
-today = today_ist()
-with st.container(border=True):
-    st.markdown("**👤 Member details**")
-    col3, col4 = st.columns(2)
-    with col3:
-        dob = st.date_input(
-            "Date of Birth",
-            value=None,
-            min_value=date(1900, 1, 1),
-            max_value=today,
-            format="DD/MM/YYYY",
-            key=f"dob_manual_{loan_type}"
-        )
-        age = None
-        if dob is not None:
-            age, years, months = calc_age(dob, today)
-            age_text = f"**Age: {age}** (actual {years} yrs {months} months)"
-            if AGE_MIN <= age <= AGE_MAX:
-                st.info(age_text)
-            else:
-                st.error(f"{age_text}. Age must be between {AGE_MIN} and {AGE_MAX}.")
-    with col4:
-        sum_assured_manual = st.number_input(
-            "Sum Assured (₹)",
-            min_value=sa_min,
-            max_value=sa_max,
-            value=sa_min,
-            step=1,
-            help=f"₹{sa_min:,} to ₹{sa_max:,}",
-            key=f"sa_manual_{loan_type}"
-        )
-
-    st.markdown("**🏦 Loan period**")
-    col5, col6 = st.columns(2)
-    with col5:
-        start_date = st.date_input(
-            "Loan Start Date", value=None,
-            min_value=date(1950, 1, 1), max_value=date(2100, 12, 31), format="DD/MM/YYYY",
-            key=f"start_manual_{loan_type}"
-        )
-    with col6:
-        end_date = st.date_input(
-            "Loan End Date", value=None,
-            min_value=date(1950, 1, 1), max_value=date(2100, 12, 31), format="DD/MM/YYYY",
-            key=f"end_manual_{loan_type}"
-        )
-
-    tenure = None
-    if start_date is not None and end_date is not None:
-        try:
-            tenure, t_years, t_months = calc_tenure(start_date, end_date)
-            tenure_text = f"**Tenure: {tenure} years** (actual {t_years} yrs {t_months} months)"
-            if min_tenure <= tenure <= max_tenure:
-                st.info(tenure_text)
-            else:
-                st.error(f"{tenure_text}. Tenure must be between {min_tenure} and {max_tenure} years.")
-        except ValueError as e:
-            st.error(str(e))
-
-    get_rate_clicked = st.button("Get Rate", type="primary", use_container_width=True)
-
-if get_rate_clicked:
+if st.button("Get Rate", type="primary"):
     try:
         if age is None:
             raise ValueError("Please enter the Date of Birth.")
         if not AGE_MIN <= age <= AGE_MAX:
             raise ValueError(f"Age must be between {AGE_MIN} and {AGE_MAX}")
-        if tenure is None:
-            raise ValueError("Please enter a valid Loan Start Date and Loan End Date.")
-        if not min_tenure <= tenure <= max_tenure:
-            raise ValueError(f"Tenure must be between {min_tenure} and {max_tenure} yrs")
         df_rates, tenure_map = load_rate_table(cover_type, loan_type)
         base_rate = get_rate(df_rates, tenure_map, age, tenure)
         premium_excl_gst, gst_amount, premium_incl_gst = compute_premium_breakdown(
@@ -360,14 +314,13 @@ with info_col:
             "- **Name**\n"
             "- **DOB** (Date of Birth, DD/MM/YYYY)\n"
             "- **Sum Assured** (or **Loan Outstanding** if blank)\n"
-            "- **Loan Start Date** (DD/MM/YYYY)\n"
-            "- **Loan End Date** (DD/MM/YYYY)"
+            "- **Tenure** (in years)"
         )
         st.markdown("**Limits for current selection**")
         st.markdown(
             f"- Loan Type: **{loan_type}** · Cover: **{cover_type}**\n"
             f"- Sum Assured: ₹{sa_min:,} – ₹{sa_max:,}\n"
-            f"- Tenure: {min_tenure} – {max_tenure} yrs (loan start date to loan end date)\n"
+            f"- Tenure: {min_tenure} – {max_tenure} yrs\n"
             f"- Age: {AGE_MIN} – {AGE_MAX} (calculated from DOB)"
         )
         st.caption("Each row uses its own Sum Assured. Rows outside the limits show an ❌ status.")
@@ -386,31 +339,38 @@ if uploaded_file is not None:
         st.subheader("Uploaded Data Preview")
         st.dataframe(df.head())
 
+        min_t, max_t = min_tenure, max_tenure
+
         df_rates, tenure_map = load_rate_table(cover_type, loan_type)
 
         name_col = find_column(df, "Name")
         dob_col = (find_column(df, "DOB") or find_column(df, "Date of Birth")
                    or find_column(df, "D.O.B"))
-        start_col = find_column(df, "Loan Start Date") or find_column(df, "Start Date")
-        end_col = find_column(df, "Loan End Date") or find_column(df, "End Date")
+        tenure_col = find_column(df, "Tenure")
         sa_col, lo_col = find_sum_assured_columns(df)
 
-        if not name_col or not dob_col or not start_col or not end_col:
+        if not name_col or not dob_col or not tenure_col:
             raise ValueError(
-                "Excel must contain mandatory columns: Name, DOB, Loan Start Date and Loan End Date."
+                "Excel must contain mandatory columns: Name, DOB, and Tenure."
             )
         if not sa_col and not lo_col:
             raise ValueError("Excel must contain a Sum Assured column (e.g. 'Sum Assured', 'Sum Insured') or, failing that, a 'Loan Outstanding' column.")
 
-        # Age and tenure are always calculated, so drop any uploaded versions.
-        df = df.drop(columns=[c for c in df.columns if _norm_name(c) in
-                              ("age", "ageason", "tenure", "actualtenure", "tenure(years)")])
+        # Age is always calculated from DOB, so drop any uploaded age columns.
+        df = df.drop(columns=[c for c in df.columns if _norm_name(c) in ("age", "ageason")])
         as_on = today_ist()
 
+        df[tenure_col] = pd.to_numeric(df[tenure_col], errors='coerce')
         if sa_col:
             df[sa_col] = pd.to_numeric(df[sa_col], errors='coerce')
         if lo_col:
             df[lo_col] = pd.to_numeric(df[lo_col], errors='coerce')
+
+        if df[tenure_col].dropna().median() > 30:
+            st.info("ℹ️ Tenure values look like months — auto-converting to years.")
+            df[tenure_col] = (df[tenure_col] / 12).round(0).astype('Int64')
+        else:
+            df[tenure_col] = df[tenure_col].round(0).astype('Int64')
 
         premiums_excl_gst = []
         gst_amounts = []
@@ -419,28 +379,17 @@ if uploaded_file is not None:
         sa_used_list = []
         ages = []
         dob_shown = []
-        tenures = []
-        actual_tenures = []
-        start_shown = []
-        end_shown = []
         for idx, row in df.iterrows():
             r_age, r_dob = None, row[dob_col]
-            r_tenure, r_actual = None, None
-            r_start, r_end = row[start_col], row[end_col]
             try:
                 # Age first, so it shows even if another field fails.
-                dob_value = parse_date(row[dob_col], "DOB")
+                dob_value = parse_dob(row[dob_col])
                 r_dob = f"{dob_value:%d/%m/%Y}"
                 if dob_value > as_on:
                     raise ValueError("DOB cannot be in the future")
                 r_age = calc_age(dob_value, as_on)[0]
 
-                start_value = parse_date(row[start_col], "Loan Start Date")
-                r_start = f"{start_value:%d/%m/%Y}"
-                end_value = parse_date(row[end_col], "Loan End Date")
-                r_end = f"{end_value:%d/%m/%Y}"
-                r_tenure, t_years, t_months = calc_tenure(start_value, end_value)
-                r_actual = f"{t_years} yrs {t_months} months"
+                r_tenure = int(row[tenure_col]) if pd.notna(row[tenure_col]) else None
 
                 # Per-row: use Sum Assured if this row has it; otherwise fall back
                 # to Loan Outstanding for this row.
@@ -452,10 +401,11 @@ if uploaded_file is not None:
 
                 if r_sa is None:
                     raise ValueError("Sum Assured / Loan Outstanding value missing")
+
                 if r_age < AGE_MIN or r_age > AGE_MAX:
                     raise ValueError(f"Age must be between {AGE_MIN} and {AGE_MAX}")
-                if r_tenure < min_tenure or r_tenure > max_tenure:
-                    raise ValueError(f"Tenure must be between {min_tenure} and {max_tenure} yrs")
+                if r_tenure is None or r_tenure < min_t or r_tenure > max_t:
+                    raise ValueError(f"Tenure must be between {min_t} and {max_t} yrs")
                 if r_sa < sa_min or r_sa > sa_max:
                     raise ValueError(f"Sum Assured must be between ₹{sa_min:,} and ₹{sa_max:,}")
 
@@ -474,16 +424,8 @@ if uploaded_file is not None:
                 sa_used_list.append(None)
             ages.append(r_age)
             dob_shown.append(r_dob)
-            tenures.append(r_tenure)
-            actual_tenures.append(r_actual)
-            start_shown.append(r_start)
-            end_shown.append(r_end)
 
         df[dob_col] = dob_shown
-        df[start_col] = start_shown
-        df[end_col] = end_shown
-        df["Actual Tenure"] = actual_tenures
-        df["Tenure (Years)"] = pd.array(tenures, dtype="Int64")
         df["Age"] = pd.array(ages, dtype="Int64")
         df["Age As On"] = f"{as_on:%d/%m/%Y}"
         df["Sum Assured Used"] = sa_used_list
@@ -494,9 +436,7 @@ if uploaded_file is not None:
 
         display_sa_col = sa_col if sa_col else lo_col
         core_cols = [
-            name_col, dob_col, "Age", "Age As On",
-            start_col, end_col, "Actual Tenure",
-            "Tenure (Years)", display_sa_col, "Sum Assured Used",
+            name_col, dob_col, "Age", "Age As On", tenure_col, display_sa_col, "Sum Assured Used",
             "Premium (Excl. GST)", f"GST Amount ({GST_RATE_FIXED:.0f}%)", "Premium (Incl. GST)"
         ]
         extra_cols = [c for c in df.columns if c not in core_cols]
@@ -524,16 +464,16 @@ if uploaded_file is not None:
         total_row["Premium (Incl. GST)"] = round(total_incl_gst, 2)
         df_out = pd.concat([df, pd.DataFrame([total_row])], ignore_index=True)
 
-        # Build the file in memory so users never share an output file on the server.
-        output = BytesIO()
-        df_out.to_excel(output, index=False)
+        output_file = "Rikalp_Capital_Premium_Output.xlsx"
+        df_out.to_excel(output_file, index=False)
 
-        st.download_button(
-            label="⬇ Download Output Excel",
-            data=output.getvalue(),
-            file_name="Rikalp_Capital_Premium_Output.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        )
+        with open(output_file, "rb") as file:
+            st.download_button(
+                label="⬇ Download Output Excel",
+                data=file,
+                file_name=output_file,
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
 
     except Exception as e:
         st.error(f"Error: {e}")
